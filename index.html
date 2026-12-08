@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>T10 Cartridge SPC dashboard</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2330;--mut:#5d6675;--line:#dfe3ea;--blue:#2f6fde;--red:#d33a3a;--amber:#d98b00;--green:#1f9d55;--orange:#ef7d1a}
+*{box-sizing:border-box}body{margin:0;font:14px/1.4 "Segoe UI",system-ui,-apple-system,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--card);border-bottom:1px solid var(--line);padding:12px 20px;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center}
+h1{font-size:18px;margin:0}h2{font-size:15px;margin:0 0 10px}.mut{color:var(--mut)}.small{font-size:12px}
+main{padding:16px 20px;max-width:1500px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:14px}
+.row{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end}
+label{display:flex;flex-direction:column;font-size:12px;color:var(--mut);gap:3px}
+select{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:#fff;min-width:110px;max-width:440px}
+button{font:inherit;padding:6px 14px;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:pointer}
+button.primary{background:var(--blue);border-color:var(--blue);color:#fff}button:disabled{opacity:.6;cursor:default}
+.seg button{border-radius:0;margin-left:-1px}.seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0}
+.seg button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+.kpi{border:1px solid var(--line);border-radius:8px;padding:8px 10px}.kpi b{display:block;font-size:18px}.kpi span{font-size:12px;color:var(--mut)}
+.red{color:var(--red)}.amber{color:var(--amber)}.green{color:var(--green)}
+.bgred{background:#fbe3e3}.bgamber{background:#fdf0d5}.bggreen{background:#ddf3e5}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{padding:4px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left;white-space:normal}th{position:sticky;top:0;background:#fff;color:var(--mut);font-weight:600}
+tr.click{cursor:pointer}tr.click:hover td{background:#eef3fd}td.c{cursor:pointer;text-align:center}
+.scroll{max-height:440px;overflow:auto}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:1000px){.two{grid-template-columns:1fr}}
+#tip{position:fixed;pointer-events:none;background:#1d2330;color:#fff;font-size:12px;padding:6px 8px;border-radius:6px;display:none;z-index:9;white-space:nowrap}
+.tag{display:inline-block;font-size:11px;padding:0 6px;border-radius:9px;border:1px solid var(--line);color:var(--mut);margin-left:4px}
+svg text{font-size:11px;fill:#5d6675}
+#status{min-width:260px}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>T10 Cartridge SPC · individuals (I-MR)</h1><div class="small mut">Illuminate data (GET-only) · Cells 1-8 · times in MST (America/Phoenix)</div></div>
+  <div class="small" id="fresh"></div>
+  <div class="row" style="margin-left:auto;align-items:center"><button class="primary" id="btnReload" title="Fetch the latest published data">Reload</button><span class="small mut" id="status"></span></div>
+</header>
+<main>
+  <div class="card">
+    <div class="row">
+      <label>Range<span class="seg" id="seg"><button data-h="168">Last 7 days</button><button data-h="72">Last 3 days</button><button data-h="24">Last 24 hours</button><button data-h="0.5">Last 30 minutes</button></span></label>
+      <label>Cell<select id="fCell"></select></label>
+      <label>Machine type<select id="fType"></select></label>
+      <label>Machine<select id="fMach"></select></label>
+      <label style="flex:1">Characteristic<select id="fChar" style="max-width:none;width:100%"></select></label>
+    </div>
+    <div class="small mut" id="window" style="margin-top:8px"></div>
+  </div>
+  <div class="card" id="selCard">
+    <h2 id="selTitle"></h2>
+    <div class="grid" id="kpis"></div>
+    <div style="margin-top:10px" class="row small mut"><span>X axis</span><span class="seg" id="xseg"><button data-x="time" class="on">Time</button><button data-x="order">Reading order</button></span>
+      <span>· CL = mean, UCL/LCL = mean ± 2.66·MR̄ (blue dashed) · LSL/USL red · <span style="color:var(--red)">●</span> rule 1 <span style="color:var(--orange)">●</span> rules 2-4</span></div>
+    <div id="ichart"></div><div id="mrchart"></div>
+  </div>
+  <div class="two">
+    <div class="card"><h2>Lowest Cpk <span class="small mut">(current filters, n ≥ 30)</span></h2><div class="scroll" id="low"></div></div>
+    <div class="card"><h2>Out-of-control characteristics <span class="small mut">(Western Electric rules on individuals, current filters)</span></h2><div class="scroll" id="ooc"></div></div>
+  </div>
+  <div class="card"><h2>Cpk across cells <span class="small mut">(lowest Cpk of the machines/blocks in each cell; click a value to open it)</span></h2><div class="scroll" id="xcell"></div></div>
+  <div class="card"><h2>Out-of-control readings of the selected characteristic</h2><div class="scroll" id="oocpts"></div></div>
+  <div class="small mut" id="notes"></div>
+</main>
+<div id="tip"></div>
+<script>
+"use strict";
+// ---------- constants (same mapping as equipment_map.json) ----------
+const CONFIRMED = new Set(['1HV','1MP','1BWW','2BWW','3BWW','4BWW','6HV','6MP','6BWW','8HV','8MP','8BWW']);
+const MIN_N = 20, LOW_N = 30;
+const minN = () => hours < 1 ? 2 : MIN_N;   // the 30-minute range charts any series with 2+ readings; Cp/Cpk need 20+
+const $ = id => document.getElementById(id);
+const fmtT = new Intl.DateTimeFormat('en-US', {timeZone:'America/Phoenix', month:'short', day:'numeric', hour:'numeric', minute:'2-digit'});
+const fmtTs = new Intl.DateTimeFormat('en-US', {timeZone:'America/Phoenix', month:'short', day:'numeric', hour:'numeric', minute:'2-digit', second:'2-digit'});
+const tMST = e => fmtT.format(new Date(e * 1000)) + ' MST';
+const localStr = s => s ? fmtT.format(new Date(s + '-07:00')) + ' MST' : '—';
+function g(x, d) { if (x === null || x === undefined || !isFinite(x)) return '—'; if (x === 0) return '0'; const a = Math.abs(x); return a >= 1e5 || a < 1e-3 ? x.toExponential(2) : (+x.toPrecision(d || 4)).toString(); }
+const capCls = c => c === null || c === undefined ? '' : c < 1 ? 'red' : c < 1.33 ? 'amber' : 'green';
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function shortDesc(d) { return d.replace(/^Block_\d_/, '').replace(/_/g, ' ').replace(/ Measurement/g, '').replace(/Ass'y/g, 'Assy').replace(/Assembly/g, 'Assy').replace(/\s+/g, ' ').trim(); }
+function machInfo(m, cell) {
+  if (m.startsWith('HV')) { const n = m[2]; const b = m.indexOf(' B') > 0 ? m.split(' B')[1] : ''; return {type:'HV', name:'HV ' + n + (b ? ' · Block ' + b : ''), sort: 'HV' + n + b}; }
+  if (m.startsWith('MP')) { const k = +m.slice(2); return {type:'MP', name:'MP ' + k, sort:'MP' + String(k).padStart(2,'0')}; }
+  return {type:'BWW', name:'BWW #' + m.slice(3), sort:'BWW' + m.slice(3)};
+}
+// ---------- state ----------
+let D = null, S = [], meta = null, hours = 168, xMode = 'time', selIdx = -1, statCache = new Map();
+// ---------- data ----------
+function build(data) {
+  meta = data.meta; statCache = new Map();
+  S = data.series.map((s, i) => { const [id, cell, mach, desc, units, lsl, usl] = s; const mi = machInfo(mach, cell);
+    return {i, id, cell, mach, desc, short: shortDesc(desc), units, lsl, usl, type: mi.type, name: mi.name, msort: mi.sort,
+      assumed: !CONFIRMED.has(cell + mi.type), tt: [], vv: [], pp: []}; });
+  const sns = [];
+  data.parts.forEach((p, pi) => { sns.push(p[0]); const t0 = p[1];
+    for (let k = 2; k + 2 < p.length; k += 3) { const s = S[p[k]]; if (!s) continue; s.tt.push(t0 + p[k + 1]); s.vv.push(p[k + 2]); s.pp.push(pi); } });
+  for (const s of S) {   // sort by time, keep distinct readings (drop exact duplicates of the same time + value)
+    const ord = s.tt.map((_, k) => k).sort((a, b) => s.tt[a] - s.tt[b] || s.vv[a] - s.vv[b]);
+    const t = [], v = [], p = [];
+    for (const k of ord) { const n = t.length; if (n && t[n - 1] === s.tt[k] && v[n - 1] === s.vv[k]) continue; t.push(s.tt[k]); v.push(s.vv[k]); p.push(s.pp[k]); }
+    s.t = t; s.v = v; s.p = p; delete s.tt; delete s.vv; delete s.pp;
+  }
+  D = {sns};
+}
+function lowerBound(a, x) { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < x) lo = m + 1; else hi = m; } return lo; }
+function stats(s) {
+  const key = s.i + '|' + hours; if (statCache.has(key)) return statCache.get(key);
+  const end = meta.endEpoch, start = end - hours * 3600;
+  const i0 = lowerBound(s.t, start), i1 = lowerBound(s.t, end + 1);
+  const L = s.lsl, U = s.usl; let lo = -Infinity, hi = Infinity;
+  if (L !== null && U !== null) { const r = U - L; lo = L - 3 * r; hi = U + 3 * r; }   // sentinel readings (gauge did not measure)
+  const t = [], v = [], p = []; let excl = 0;
+  for (let k = i0; k < i1; k++) { const x = s.v[k]; if (x < lo || x > hi) { excl++; continue; } t.push(s.t[k]); v.push(x); p.push(s.p[k]); }
+  const n = v.length; let r = {n, excl, t, v, p, ok: false};
+  if (n >= minN()) {
+    let sum = 0; for (const x of v) sum += x; const mean = sum / n;
+    let ss = 0; for (const x of v) ss += (x - mean) * (x - mean); const sdO = Math.sqrt(ss / (n - 1));
+    const mr = new Array(n).fill(null); let mrs = 0; for (let k = 1; k < n; k++) { mr[k] = Math.abs(v[k] - v[k - 1]); mrs += mr[k]; }
+    const mrBar = mrs / (n - 1), sdW = mrBar / 1.128;
+    const ucl = mean + 2.66 * mrBar, lcl = mean - 2.66 * mrBar, mrUcl = 3.267 * mrBar;
+    const cap = sd => { if (!(sd > 0)) return [null, null]; const cp = L !== null && U !== null ? (U - L) / (6 * sd) : null; const c = [];
+      if (U !== null) c.push((U - mean) / (3 * sd)); if (L !== null) c.push((mean - L) / (3 * sd)); return [cp, Math.min.apply(null, c)]; };
+    let [cp, cpk] = cap(sdW), [pp, ppk] = cap(sdO);
+    if (n < MIN_N) { cp = cpk = pp = ppk = null; }
+    // Western Electric rules on individuals, z in units of sigma within (MR-bar / 1.128)
+    const z = v.map(x => sdW > 0 ? (x - mean) / sdW : 0); const hits = z.map(() => []); const rc = {R1:0, R2:0, R3:0, R4:0};
+    for (let k = 0; k < n; k++) {
+      if (Math.abs(z[k]) > 3) hits[k].push('R1');
+      for (const sd of [1, -1]) {
+        if (k >= 2 && z[k] * sd > 2 && [z[k-2], z[k-1], z[k]].filter(q => q * sd > 2).length >= 2) hits[k].push('R2');
+        if (k >= 4 && z[k] * sd > 1 && z.slice(k - 4, k + 1).filter(q => q * sd > 1).length >= 4) hits[k].push('R3');
+        if (k >= 7 && z.slice(k - 7, k + 1).every(q => q * sd > 0)) hits[k].push('R4');
+      }
+      for (const h of hits[k]) rc[h]++;
+    }
+    let ooc = 0, lastOoc = null; hits.forEach((h, k) => { if (h.length) { ooc++; lastOoc = t[k]; } });
+    let oos = 0; for (const x of v) if ((L !== null && x < L) || (U !== null && x > U)) oos++;
+    let mrOoc = 0; for (let k = 1; k < n; k++) if (mr[k] > mrUcl) mrOoc++;
+    r = Object.assign(r, {ok: sdO > 0, mean, sdO, sdW, mrBar, ucl, lcl, mrUcl, mr, cp, cpk, pp, ppk, hits, rc, ooc, lastOoc, oos, mrOoc});
+  }
+  statCache.set(key, r); return r;
+}
+// ---------- filters ----------
+function fill(sel, opts, keep) { const cur = keep ? sel.value : ''; sel.innerHTML = opts.map(o => `<option value="${esc(o[0])}">${esc(o[1])}</option>`).join(''); if (keep && opts.some(o => o[0] === cur)) sel.value = cur; }
+function filtered(ignoreChar) {
+  const c = $('fCell').value, ty = $('fType').value, m = $('fMach').value;
+  return S.filter(s => (!c || s.cell === c) && (!ty || s.type === ty) && (!m || s.mach === m));
+}
+function refreshFilters(keep) {
+  fill($('fCell'), [['', 'All cells']].concat([1,2,3,4,5,6,7,8].map(c => [String(c), 'Cell ' + c])), keep);
+  fill($('fType'), [['', 'All types'], ['HV','HV'], ['MP','MP'], ['BWW','BWW']], keep);
+  fillMach(keep);
+}
+function fillMach(keep) {
+  const c = $('fCell').value, ty = $('fType').value, seen = new Map();
+  for (const s of S) if ((!c || s.cell === c) && (!ty || s.type === ty) && stats(s).n >= minN() && !seen.has(s.mach)) seen.set(s.mach, s);
+  const ms = [...seen.values()].sort((a, b) => +a.cell - +b.cell || a.msort.localeCompare(b.msort));
+  fill($('fMach'), [['', 'All machines']].concat(ms.map(s => [s.mach, `Cell ${s.cell} · ${s.name}${s.assumed ? ' (assumed)' : ''}`])), keep);
+  fillChar(keep);
+}
+function fillChar(keep) {
+  const list = filtered().map(s => [s, stats(s)]).filter(x => x[1].ok).sort((a, b) => (a[1].cpk ?? 99) - (b[1].cpk ?? 99));
+  const cur = keep ? $('fChar').value : '';
+  fill($('fChar'), list.map(([s, r]) => [String(s.i), `${s.short} — Cell ${s.cell} ${s.name} (${s.id}) · Cpk ${g(r.cpk, 3)}`]), false);
+  if (keep && list.some(x => String(x[0].i) === cur)) $('fChar').value = cur;
+  selIdx = $('fChar').value === '' ? -1 : +$('fChar').value;
+}
+// ---------- render ----------
+function kpi(label, val, cls) { return `<div class="kpi"><b class="${cls || ''}">${val}</b><span>${label}</span></div>`; }
+function renderSel() {
+  const card = $('selCard');
+  if (selIdx < 0) { card.style.display = 'none'; return; } card.style.display = '';
+  const s = S[selIdx], r = stats(s);
+  $('selTitle').innerHTML = `${esc(s.short)} <span class="mut small">· Cell ${s.cell} · ${esc(s.name)}${s.assumed ? ' <span class="tag">cell assumed</span>' : ''} · ID ${s.id}${s.units ? ' · ' + esc(s.units) : ''}${r.n < MIN_N ? ' <span class="tag">fewer than 20 readings: too few for a meaningful Cp/Cpk</span>' : r.n < LOW_N ? ' <span class="tag">low n, indicative</span>' : ''}${s.lsl === null && s.usl === null ? ' <span class="tag">no spec limits in Illuminate: control chart only</span>' : ''}</span>`;
+  $('kpis').innerHTML = [kpi('Cpk (within)', g(r.cpk, 3), capCls(r.cpk)), kpi('Ppk (overall)', g(r.ppk, 3), capCls(r.ppk)), kpi('Cp', g(r.cp, 3), capCls(r.cp)), kpi('Pp', g(r.pp, 3), capCls(r.pp)),
+    kpi('n readings', r.n + (r.excl ? ` <span class="small mut">(${r.excl} sentinel excl.)</span>` : '')), kpi('Mean', g(r.mean, 6)), kpi('σ within (MR̄/1.128)', g(r.sdW)), kpi('σ overall', g(r.sdO)),
+    kpi('UCL / LCL', g(r.ucl, 6) + ' / ' + g(r.lcl, 6)), kpi('LSL / USL', g(s.lsl, 6) + ' / ' + g(s.usl, 6)), kpi('OOC points', r.ooc, r.ooc ? 'red' : 'green'),
+    kpi('Rules 1/2/3/4', `${r.rc.R1}/${r.rc.R2}/${r.rc.R3}/${r.rc.R4}`), kpi('Out of spec', r.oos, r.oos ? 'red' : 'green'), kpi('MR > UCL', r.mrOoc)].join('');
+  $('ichart').innerHTML = chartSvg(s, r, 'I'); $('mrchart').innerHTML = chartSvg(s, r, 'MR');
+  const pts = []; r.hits.forEach((h, k) => { if (h.length) pts.push(k); });
+  $('oocpts').innerHTML = pts.length ? `<table><tr><th>Time (MST)</th><th>Value</th><th>z (σ within)</th><th>Rules</th><th>Serial</th></tr>` +
+    pts.slice(-300).reverse().map(k => `<tr><td>${fmtTs.format(new Date(r.t[k] * 1000))}</td><td>${g(r.v[k], 6)}</td><td>${g((r.v[k] - r.mean) / r.sdW, 3)}</td><td>${r.hits[k].join(' ')}</td><td>${esc(D.sns[r.p[k]])}</td></tr>`).join('') + '</table>' +
+    (pts.length > 300 ? `<div class="small mut">Latest 300 of ${pts.length}.</div>` : '') : '<div class="small mut">No out-of-control readings in this range.</div>';
+}
+const W = 1200, PADL = 64, PADR = 70, PADT = 12;
+function chartSvg(s, r, kind) {
+  const H = kind === 'I' ? 300 : 150, PADB = 26, n = r.n;
+  const ys = kind === 'I' ? r.v : r.mr; const end = meta.endEpoch, start = end - hours * 3600;
+  const xs = k => xMode === 'time' ? PADL + (r.t[k] - start) / (end - start) * (W - PADL - PADR) : PADL + (n > 1 ? k / (n - 1) : 0.5) * (W - PADL - PADR);
+  let lines = kind === 'I' ? [[r.mean, 'CL', '#2f6fde', ''], [r.ucl, 'UCL', '#2f6fde', '5,4'], [r.lcl, 'LCL', '#2f6fde', '5,4']] : [[r.mrBar, 'MR̄', '#2f6fde', ''], [r.mrUcl, 'UCL', '#2f6fde', '5,4']];
+  if (kind === 'I') { if (s.lsl !== null) lines.push([s.lsl, 'LSL', '#d33a3a', '2,3']); if (s.usl !== null) lines.push([s.usl, 'USL', '#d33a3a', '2,3']); }
+  let mn = Infinity, mx = -Infinity; for (let k = kind === 'I' ? 0 : 1; k < n; k++) { const y = ys[k]; if (y < mn) mn = y; if (y > mx) mx = y; }
+  for (const l of lines) { if (l[0] < mn) mn = l[0]; if (l[0] > mx) mx = l[0]; }
+  if (kind === 'MR') mn = 0; if (mx === mn) { mx += 1; mn -= 1; } const pad = (mx - mn) * 0.04; mn -= kind === 'MR' ? 0 : pad; mx += pad;
+  const yv = y => PADT + (1 - (y - mn) / (mx - mn)) * (H - PADT - PADB);
+  let o = `<svg viewBox="0 0 ${W} ${H}" width="100%" data-kind="${kind}" style="display:block">`;
+  for (let q = 0; q <= 4; q++) { const y = mn + (mx - mn) * q / 4; o += `<line x1="${PADL}" x2="${W - PADR}" y1="${yv(y)}" y2="${yv(y)}" stroke="#eef0f4"/><text x="${PADL - 6}" y="${yv(y) + 4}" text-anchor="end">${g(y, 4)}</text>`; }
+  if (xMode === 'time') { for (let q = 0; q <= 6; q++) { const e = start + (end - start) * q / 6, x = PADL + q / 6 * (W - PADL - PADR); o += `<text x="${x}" y="${H - 8}" text-anchor="${q === 0 ? 'start' : q === 6 ? 'end' : 'middle'}">${fmtT.format(new Date(e * 1000))}</text>`; } }
+  else { for (let q = 0; q <= 6; q++) { const k = Math.round((n - 1) * q / 6); o += `<text x="${xs(k)}" y="${H - 8}" text-anchor="middle">#${k + 1}</text>`; } }
+  for (const [y, lab, col, dash] of lines) o += `<line x1="${PADL}" x2="${W - PADR}" y1="${yv(y)}" y2="${yv(y)}" stroke="${col}" stroke-width="1.2" ${dash ? `stroke-dasharray="${dash}"` : ''}/><text x="${W - PADR + 4}" y="${yv(y) + 4}" style="fill:${col}">${lab} ${g(y, 4)}</text>`;
+  let path = ''; for (let k = kind === 'I' ? 0 : 1; k < n; k++) { const gap = xMode === 'time' && k > 0 && r.t[k] - r.t[k - 1] > 4 * 3600; path += (path === '' || gap ? 'M' : 'L') + xs(k).toFixed(1) + ',' + yv(ys[k]).toFixed(1); }
+  o += `<path d="${path}" fill="none" stroke="#7a8597" stroke-width="0.8"/>`;
+  if (n <= 400) for (let k = kind === 'I' ? 0 : 1; k < n; k++) o += `<circle cx="${xs(k).toFixed(1)}" cy="${yv(ys[k]).toFixed(1)}" r="1.8" fill="#2f6fde"/>`;
+  for (let k = 0; k < n; k++) {
+    if (kind === 'I' && r.hits[k].length) o += `<circle cx="${xs(k).toFixed(1)}" cy="${yv(ys[k]).toFixed(1)}" r="3.2" fill="${r.hits[k].includes('R1') ? '#d33a3a' : '#ef7d1a'}"/>`;
+    if (kind === 'MR' && k > 0 && r.mr[k] > r.mrUcl) o += `<circle cx="${xs(k).toFixed(1)}" cy="${yv(ys[k]).toFixed(1)}" r="3" fill="#d33a3a"/>`;
+  }
+  o += `<text x="${PADL}" y="${PADT + 2}" style="font-weight:600">${kind === 'I' ? 'Individuals' : 'Moving range'}</text></svg>`;
+  return o;
+}
+function hover(ev) {
+  const svg = ev.target.closest && ev.target.closest('svg'); const tip = $('tip');
+  if (!svg || selIdx < 0) { tip.style.display = 'none'; return; }
+  const s = S[selIdx], r = stats(s), n = r.n; if (!n) return;
+  const bb = svg.getBoundingClientRect(), x = (ev.clientX - bb.left) / bb.width * W, end = meta.endEpoch, start = end - hours * 3600;
+  let k;
+  if (xMode === 'time') { const e = start + (x - PADL) / (W - PADL - PADR) * (end - start); k = lowerBound(r.t, e); if (k >= n) k = n - 1; if (k > 0 && Math.abs(r.t[k - 1] - e) < Math.abs(r.t[k] - e)) k--; }
+  else k = Math.max(0, Math.min(n - 1, Math.round((x - PADL) / (W - PADL - PADR) * (n - 1))));
+  tip.innerHTML = `#${k + 1} · ${fmtTs.format(new Date(r.t[k] * 1000))} MST<br>value ${g(r.v[k], 6)}${k ? ' · MR ' + g(r.mr[k], 4) : ''}${r.hits[k].length ? '<br>rules ' + r.hits[k].join(' ') : ''}<br>serial ${esc(D.sns[r.p[k]])}`;
+  tip.style.display = 'block'; tip.style.left = Math.min(ev.clientX + 14, innerWidth - 230) + 'px'; tip.style.top = (ev.clientY + 14) + 'px';
+}
+function renderLists() {
+  const rows = filtered().map(s => [s, stats(s)]).filter(x => x[1].ok && x[1].cpk !== null && x[1].n >= LOW_N);
+  const low = rows.slice().sort((a, b) => a[1].cpk - b[1].cpk).slice(0, 25);
+  $('low').innerHTML = `<table><tr><th>Characteristic</th><th>Machine</th><th>n</th><th>Cpk</th><th>Ppk</th><th>OOC</th></tr>` + low.map(([s, r]) =>
+    `<tr class="click" data-i="${s.i}"><td>${esc(s.short)} <span class="small mut">${s.id}</span></td><td>C${s.cell} ${esc(s.name)}${s.assumed ? '*' : ''}</td><td>${r.n}</td><td class="${capCls(r.cpk)}">${g(r.cpk, 3)}</td><td class="${capCls(r.ppk)}">${g(r.ppk, 3)}</td><td>${r.ooc}</td></tr>`).join('') + '</table>';
+  const oo = filtered().map(s => [s, stats(s)]).filter(x => x[1].ok && x[1].ooc > 0).sort((a, b) => b[1].ooc / b[1].n - a[1].ooc / a[1].n).slice(0, 40);
+  $('ooc').innerHTML = oo.length ? `<table><tr><th>Characteristic</th><th>Machine</th><th>OOC / n</th><th>R1</th><th>R2</th><th>R3</th><th>R4</th><th>Last OOC</th></tr>` + oo.map(([s, r]) =>
+    `<tr class="click" data-i="${s.i}"><td>${esc(s.short)} <span class="small mut">${s.id}</span></td><td>C${s.cell} ${esc(s.name)}${s.assumed ? '*' : ''}</td><td>${r.ooc} / ${r.n}</td><td>${r.rc.R1}</td><td>${r.rc.R2}</td><td>${r.rc.R3}</td><td>${r.rc.R4}</td><td>${tMST(r.lastOoc)}</td></tr>`).join('') + '</table>' : '<div class="small mut">None.</div>';
+  // Cpk across cells (type filter applies; cell / machine filters do not)
+  const ty = $('fType').value, map = new Map();
+  for (const s of S) { if (ty && s.type !== ty) continue; const r = stats(s); if (!r.ok || r.cpk === null) continue;
+    const k = s.type + '|' + s.short; if (!map.has(k)) map.set(k, {type: s.type, short: s.short, c: {}});
+    const row = map.get(k), cur = row.c[s.cell]; if (!cur || r.cpk < cur[1].cpk) row.c[s.cell] = [s, r]; }
+  const rs = [...map.values()].map(x => Object.assign(x, {min: Math.min.apply(null, Object.values(x.c).map(q => q[1].cpk))})).sort((a, b) => a.min - b.min);
+  $('xcell').innerHTML = `<table><tr><th>Characteristic</th><th>Type</th>${[1,2,3,4,5,6,7,8].map(c => `<th style="text-align:center">Cell ${c}</th>`).join('')}</tr>` + rs.map(x =>
+    `<tr><td>${esc(x.short)}</td><td>${x.type}</td>${[1,2,3,4,5,6,7,8].map(c => { const q = x.c[c]; if (!q) return '<td></td>'; const cl = capCls(q[1].cpk);
+      return `<td class="c bg${cl}" data-i="${q[0].i}" title="${esc(q[0].name)} · ID ${q[0].id} · n ${q[1].n}${q[1].n < LOW_N ? ' (low n)' : ''}${q[0].assumed ? ' · cell assumed' : ''}">${g(q[1].cpk, 3)}${q[1].n < LOW_N ? '†' : ''}</td>`; }).join('')}</tr>`).join('') + '</table>';
+}
+function renderHead() {
+  const end = meta.endEpoch, start = end - hours * 3600;
+  $('fresh').innerHTML = `Data through <b>${localStr(meta.lastPullEnd)}</b> · updates hourly on weekdays 6 AM–6 PM MST<br><span class="mut">${meta.parts.toLocaleString()} parts · ${meta.readings.toLocaleString()} readings · ${meta.series} characteristics in the 7-day cache</span>`;
+  let n = 0, c = 0; for (const s of S) { const r = stats(s); if (r.ok) { c++; n += r.n; } }
+  $('window').textContent = `Window: ${tMST(start)} to ${tMST(end)} · ${c} characteristics with n ≥ ${minN()}${hours < 1 ? ' (Cp/Cpk only where n ≥ ' + MIN_N + ')' : ''} · ${n.toLocaleString()} individual readings (no subgrouping; exact duplicates and sentinel readings excluded).`;
+  document.querySelectorAll('#seg button').forEach(b => b.classList.toggle('on', +b.dataset.h === hours));
+}
+function renderAll(keep) { renderHead(); if (!keep) refreshFilters(false); renderSel(); renderLists(); }
+// ---------- events ----------
+$('seg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; hours = +b.dataset.h; renderHead(); fillMach(true); renderSel(); renderLists(); });
+$('xseg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; xMode = b.dataset.x; document.querySelectorAll('#xseg button').forEach(q => q.classList.toggle('on', q === b)); renderSel(); });
+$('fCell').addEventListener('change', () => { fillMach(false); renderSel(); renderLists(); });
+$('fType').addEventListener('change', () => { fillMach(false); renderSel(); renderLists(); });
+$('fMach').addEventListener('change', () => { fillChar(false); renderSel(); renderLists(); });
+$('fChar').addEventListener('change', () => { selIdx = +$('fChar').value; renderSel(); });
+function openSeries(i) { const s = S[i]; $('fCell').value = ''; $('fType').value = s.type; fillMach(false); $('fMach').value = s.mach; fillChar(false); $('fChar').value = String(i); selIdx = i; renderSel(); renderLists(); $('selCard').scrollIntoView({behavior: 'smooth'}); }
+document.addEventListener('click', e => { const t = e.target.closest('[data-i]'); if (t) openSeries(+t.dataset.i); });
+document.addEventListener('mousemove', e => { if (e.target.closest && e.target.closest('#ichart svg,#mrchart svg')) hover(e); else $('tip').style.display = 'none'; });
+// ---------- server ----------
+async function loadData(keep) {
+  $('status').textContent = 'Loading data…';
+  const res = await fetch('./data.json?v=' + Date.now(), {cache: 'no-store'}); if (!res.ok) throw new Error('HTTP ' + res.status);
+  const d = await res.json(); build(d); renderAll(keep); $('status').textContent = (d.series && d.series.length) ? '' : 'No data published yet.';
+}
+$('btnReload').addEventListener('click', async () => {
+  $('btnReload').disabled = true;
+  try { await loadData(true); $('status').textContent = 'Reloaded ' + new Date().toLocaleTimeString('en-US', {timeZone: 'America/Phoenix', hour: 'numeric', minute: '2-digit'}) + ' MST'; }
+  catch (e) { $('status').innerHTML = `<span class="red">Could not load data.json (${esc(e.message)}).</span>`; }
+  finally { $('btnReload').disabled = false; }
+});
+$('notes').innerHTML = 'Scope: only the 77 listed T10 process characteristics; listed characteristics with no spec or placeholder limits get a control chart without Cp/Cpk, and 16-bit sentinel values (32.767, 32767) are dropped for them. The last 30 minutes are pulled in full (not sampled). Method: individuals (I-MR) chart on every distinct reading in the range, in time order; CL = mean, UCL/LCL = mean ± 2.66·MR̄, MR chart UCL = 3.267·MR̄. Cp/Cpk use σ within = MR̄/1.128; Pp/Ppk use the overall standard deviation. Western Electric rules: R1 beyond 3σ, R2 2 of 3 beyond 2σ, R3 4 of 5 beyond 1σ, R4 8 in a row on one side (σ = σ within). Capability: red < 1.0, amber 1.0-1.33, green ≥ 1.33. Placeholder limits (±100, 0-100) and LSL = USL are treated as no spec and not shown; readings more than 3 spec ranges outside the limits are excluded as sentinels. * / "cell assumed" = cell inferred from the HV N / MP 2N-1, 2N pattern (equipment_map.json). † = fewer than 30 readings (indicative). Parts are sampled per serial family (HV 300/day, MP 30/day per prefix, BWW 80/day; 3x in the last 24 h).';
+loadData(false).catch(e => { $('status').innerHTML = `<span class="red">Could not load data.json (${esc(e.message)}). Try Reload.</span>`; });
+</script>
+</body>
+</html>
