@@ -242,7 +242,7 @@ function renderLists() {
 }
 function renderHead() {
   const end = meta.endEpoch, start = end - hours * 3600;
-  $('fresh').innerHTML = `Data through <b>${localStr(meta.lastPullEnd)}</b> · updates hourly on weekdays 6 AM–6 PM MST<br><span class="mut">${meta.parts.toLocaleString()} parts · ${meta.readings.toLocaleString()} readings · ${meta.series} characteristics in the 7-day cache</span>`;
+  $('fresh').innerHTML = `Data through <b>${localStr(meta.lastPullEnd)}</b> · updates every 30 minutes<br><span class="mut">${meta.parts.toLocaleString()} parts · ${meta.readings.toLocaleString()} readings · ${meta.series} characteristics in the 7-day cache</span>`;
   let n = 0, c = 0; for (const s of S) { const r = stats(s); if (r.ok) { c++; n += r.n; } }
   $('window').textContent = `Window: ${tMST(start)} to ${tMST(end)} · ${c} characteristics with n ≥ ${minN()}${hours < 1 ? ' (Cp/Cpk only where n ≥ ' + MIN_N + ')' : ''} · ${n.toLocaleString()} individual readings (no subgrouping; exact duplicates and sentinel readings excluded).`;
   document.querySelectorAll('#seg button').forEach(b => b.classList.toggle('on', +b.dataset.h === hours));
